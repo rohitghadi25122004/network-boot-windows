@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PXE Deployment Monitor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23134e63'/%3E%3Cpath d='M16 7v12m-5-5 5 5 5-5M8 24h16' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: light;
+    --ground: oklch(0.975 0.005 220);
+    --surface: oklch(1 0 0);
+    --surface-2: oklch(0.962 0.008 220);
+    --line: oklch(0.905 0.01 220);
+    --line-strong: oklch(0.66 0.022 220);
+    --ink: oklch(0.25 0.025 225);
+    --ink-2: oklch(0.46 0.028 225);
+    --brand: oklch(0.395 0.065 222);
+    --brand-hover: oklch(0.34 0.06 222);
+    --on-brand: oklch(0.985 0.006 220);
+    --on-brand-2: oklch(0.87 0.03 220);
+    --focus: oklch(0.58 0.13 235);
+    --wait: oklch(0.47 0.14 250);
+    --wait-tint: oklch(0.955 0.022 250);
+    --run: oklch(0.48 0.105 65);
+    --done: oklch(0.45 0.1 155);
+    --fail: oklch(0.49 0.175 27);
+    --fail-tint: oklch(0.968 0.016 27);
+    --warn-tint: oklch(0.972 0.034 88);
+    --warn-line: oklch(0.83 0.085 85);
+    --warn-ink: oklch(0.38 0.07 70);
+    --radius: 6px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  ::selection { background: oklch(0.86 0.06 222); color: var(--ink); }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 400 1rem/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    accent-color: var(--brand);
+    caret-color: var(--brand);
+  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* header */
+  .bar { background: var(--brand); color: var(--on-brand); }
+  .bar-in, main { max-width: 1440px; margin: 0 auto; padding-inline: 32px; }
+  .bar-in { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 60px; }
+  h1 { margin: 0; font-size: 1.1875rem; font-weight: 600; letter-spacing: -0.005em; }
+  .live { display: flex; align-items: center; gap: 8px; font-size: 0.9375rem; color: var(--on-brand-2); font-variant-numeric: tabular-nums; }
+  .live.off { color: var(--on-brand); font-weight: 600; }
+  .bar-end { display: flex; align-items: center; gap: 10px 28px; flex-wrap: wrap; }
+  .pxe { display: flex; align-items: center; gap: 12px; font-size: 0.9375rem; color: var(--on-brand-2); }
+  .pxe .icon { width: 20px; height: 20px; margin-right: -5px; }
+  .pxe.on, .pxe.warn { color: var(--on-brand); }
+  .pxe .btn { min-height: 36px; background: var(--on-brand); border-color: var(--on-brand); color: var(--brand); }
+  .pxe .btn:hover { background: oklch(0.93 0.02 220); }
+  .pxe .btn:focus-visible { outline-color: var(--on-brand); }
+  main { padding-block: 24px 64px; }
+
+  /* filters */
+  .tools { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tab {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px;
+    background: transparent; border: 1px solid transparent; border-radius: var(--radius);
+    color: var(--ink-2); font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
+  }
+  .tab:hover { background: var(--surface-2); color: var(--ink); }
+  .tab[aria-pressed="true"] { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+  .tab .n { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .tab.hot-wait .n { color: var(--wait); }
+  .tab.hot-run .n { color: var(--run); }
+  .tab.hot-fail .n { color: var(--fail); }
+  .search { position: relative; flex: 0 1 300px; min-width: 220px; }
+  .search .icon { position: absolute; left: 11px; top: 11px; color: var(--ink-2); pointer-events: none; }
+  .search input { width: 100%; height: 40px; padding: 0 12px 0 38px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  .search input::placeholder { color: var(--ink-2); opacity: 1; }
+
+  /* notice */
+  .notice {
+    display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 16px; padding: 12px 12px 12px 16px;
+    background: var(--warn-tint); border: 1px solid var(--warn-line); border-radius: var(--radius); color: var(--warn-ink);
+  }
+  .notice p { flex: 1 1 320px; margin: 0; text-wrap: pretty; }
+  .notice strong { font-weight: 600; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 14px;
+    background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);
+    font-weight: 600; cursor: pointer; white-space: nowrap; transition: background-color 150ms var(--ease);
+  }
+  .btn:hover { background: var(--surface-2); }
+  .btn:active { background: var(--line); }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+  .btn.danger { background: var(--fail); border-color: var(--fail); color: oklch(0.99 0.005 27); }
+  .btn.danger:hover { background: oklch(0.43 0.16 27); }
+
+  /* table */
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  table.pcs { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .pcs > thead th {
+    padding: 10px 16px; text-align: left; font-size: 0.875rem; font-weight: 600; color: var(--ink-2);
+    background: var(--surface-2); border-bottom: 1px solid var(--line);
+  }
+  .c-pc { width: 22%; } .c-ip { width: 11%; } .c-model { width: 13%; } .c-status { width: 19%; } .c-image { width: 24%; } .c-seen { width: 11%; }
+  .pc > td { padding: 10px 16px; height: 64px; vertical-align: middle; border-top: 1px solid var(--line); }
+  .pcs > tbody > tr:first-child > td { border-top: 0; }
+  .pc { transition: background-color 150ms var(--ease); cursor: pointer; }
+  .pc:hover { background: oklch(0.985 0.005 220); }
+  .pc.s-waiting { background: var(--wait-tint); }
+  .pc.s-failed { background: var(--fail-tint); }
+  .pc.open { background: var(--surface-2); }
+
+  .pc-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .pc-id { min-width: 0; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mac { font-family: var(--mono); font-size: 0.9375rem; white-space: nowrap; }
+  .name:not([hidden]) + .mac { font-size: 0.8125rem; color: var(--ink-2); }
+  .ib {
+    display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; flex: none;
+    background: transparent; border: 0; border-radius: var(--radius); color: var(--ink-2); cursor: pointer;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease), opacity 150ms var(--ease);
+  }
+  .ib:hover { background: var(--line); color: var(--ink); }
+  .ib.exp { margin-left: -6px; }
+  .ib.exp .icon { transition: transform 200ms var(--ease); }
+  .ib.exp[aria-expanded="true"] .icon { transform: rotate(90deg); }
+  @media (hover: hover) {
+    .ib.edit { opacity: 0; }
+    .pc:hover .ib.edit, .ib.edit:focus-visible { opacity: 1; }
+  }
+  .name-input { width: 100%; height: 36px; padding: 0 10px; background: var(--surface); border: 1px solid var(--brand); border-radius: var(--radius); font-weight: 600; }
+
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .soft { color: var(--ink-2); }
+
+  .status { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .status .icon { width: 22px; height: 22px; stroke-width: 2; }
+  .status-t { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; }
+  .status-d { font-size: 0.875rem; color: var(--ink-2); line-height: 1.3; }
+  .s-waiting .status > .icon, .s-waiting .status-t { color: var(--wait); }
+  .s-running .status > .icon, .s-running .status-t { color: var(--run); }
+  .s-done .status > .icon, .s-done .status-t { color: var(--done); }
+  .s-failed .status > .icon, .s-failed .status-t { color: var(--fail); }
+  .s-stopped .status > .icon, .s-stopped .status-t, .s-offline .status > .icon, .s-offline .status-t { color: var(--ink-2); }
+  .s-running .status > .icon { animation: turn 2.4s linear infinite; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+
+  select.image {
+    appearance: none; width: 100%; height: 38px; padding: 0 32px 0 12px; cursor: pointer; text-overflow: ellipsis;
+    border: 1px solid var(--line-strong); border-radius: var(--radius);
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23526a75' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 7 4 4 4-4'/%3E%3C/svg%3E") right 9px center / 18px no-repeat;
+    transition: border-color 150ms var(--ease);
+  }
+  select.image:hover { border-color: var(--ink-2); }
+  select.image.none { color: var(--ink-2); }
+  .s-waiting select.image { border-color: var(--wait); color: var(--wait); font-weight: 600; }
+  select.image:disabled { opacity: 0.55; cursor: progress; }
+  .pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pick select.image { flex: 1 1 0; min-width: 0; }
+  .btn.assign { flex: none; width: 92px; padding: 0 8px; }
+  .btn.assign:not(:disabled) { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+  .btn.assign:not(:disabled):hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+  .btn.assign:disabled { opacity: 1; background: transparent; border-color: var(--line); color: var(--ink-2); }
+
+  /* details */
+  .detail > td { padding: 0; background: var(--surface-2); }
+  .detail-in { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 32px; padding: 8px 24px 24px 54px; }
+  .detail h2 { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 600; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 20px; font-size: 0.9375rem; }
+  .facts dt { color: var(--ink-2); }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .log { max-height: 320px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+  .log table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+  .log td { padding: 7px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+  .log tr:first-child td { border-top: 0; }
+  .log td:first-child { width: 190px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .log .bad { color: var(--fail); font-weight: 600; }
+  .log .good { color: var(--done); font-weight: 600; }
+  .log p { margin: 0; padding: 16px; color: var(--ink-2); }
+  .remove { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  .empty { padding: 56px 24px; text-align: center; color: var(--ink-2); }
+  .empty b { display: block; margin-bottom: 4px; font-size: 1.0625rem; font-weight: 600; color: var(--ink); }
+  .empty .btn { margin-top: 16px; color: var(--ink); }
+  .sk { display: block; height: 14px; width: 70%; border-radius: 4px; background: var(--line); }
+
+  /* toast */
+  .toasts { position: fixed; right: 24px; bottom: 24px; display: grid; gap: 8px; width: min(420px, calc(100vw - 32px)); z-index: 10; }
+  .toast {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 10px 10px 16px; min-height: 50px;
+    background: var(--ink); color: var(--on-brand); border-radius: var(--radius); box-shadow: 0 8px 24px oklch(0.25 0.025 225 / 0.22);
+    animation: rise 220ms var(--ease);
+  }
+  .toast.err { background: var(--fail); }
+  .toast button { flex: none; min-height: 32px; padding: 0 12px; background: transparent; color: inherit; border: 1px solid oklch(1 0 0 / 0.5); border-radius: 4px; font-weight: 600; cursor: pointer; }
+  .toast button:hover { background: oklch(1 0 0 / 0.14); }
+  .toast button:focus-visible { outline-color: var(--on-brand); }
+  @keyframes rise { from { transform: translateY(10px); opacity: 0.4; } }
+
+  @media (max-width: 1080px) {
+    .c-model, .m-model { display: none; }
+    .c-pc { width: 25%; } .c-ip { width: 13%; } .c-status { width: 21%; } .c-image { width: 29%; } .c-seen { width: 12%; }
+  }
+  @media (max-width: 760px) {
+    .bar-in, main { padding-inline: 16px; }
+    .bar-in { flex-wrap: wrap; gap: 0 16px; padding-block: 12px; }
+    .bar-end { flex: 1 1 100%; justify-content: space-between; }
+    .pxe .btn { min-height: 44px; }
+    .tabs { width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; width: calc(100% + 32px); }
+    .tab { min-height: 44px; }
+    .search { flex: 1 1 100%; }
+    .search input { height: 44px; } .search .icon { top: 13px; }
+    .pcs, .pcs > tbody { display: block; }
+    .pcs > thead { display: none; }
+    .pc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; padding: 14px 16px; border-top: 1px solid var(--line); }
+    .pcs > tbody > .pc:first-child { border-top: 0; }
+    .pc > td { display: block; height: auto; padding: 0; border: 0; }
+    .pc > .m-model { display: none; }
+    .notice p { flex-basis: 220px; }
+    .m-pc, .m-status, .m-image { grid-column: 1 / -1; }
+    .m-status, .m-image, .m-ip { padding-left: 36px !important; }
+    .m-ip { order: 4; } .m-seen { order: 5; text-align: right; } .m-image { order: 3; }
+    select.image, .btn.assign { height: 44px; }
+    .ib { width: 40px; height: 40px; } .ib.exp { margin-left: -10px; }
+    .detail, .detail > td { display: block; }
+    .detail-in { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 8px 16px 20px; }
+    .log td { display: block; width: auto !important; border: 0; padding: 0 14px; }
+    .log tr { display: block; padding: 8px 0; border-top: 1px solid var(--line); }
+    .log tr:first-child { border-top: 0; }
+    .toasts { right: 16px; bottom: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chevron" viewBox="0 0 18 18"><path d="m7 4.5 4.5 4.5L7 13.5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 18 18"><path d="m11.2 3.8 3 3L6 15H3v-3zM9.4 5.6l3 3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 18 18"><circle cx="8" cy="8" r="4.8"/><path d="m11.6 11.6 3.4 3.4"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 22 22"><path d="M11 3.5 19.5 18h-17zM11 9v4.2M11 15.6v.1"/></symbol>
+  <symbol id="i-waiting" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8"/><path d="M11 6.5V11l3 2"/></symbol>
+  <symbol id="i-running" viewBox="0 0 22 22"><path d="M19 11a8 8 0 1 1-2.6-5.9M19 3.5V8h-4.5"/></symbol>
+  <symbol id="i-done" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8"/><path d="m7.4 11.3 2.5 2.4 4.7-5"/></symbol>
+  <symbol id="i-failed" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8"/><path d="m8.2 8.2 5.6 5.6m0-5.6-5.6 5.6"/></symbol>
+  <symbol id="i-stopped" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8"/><path d="M7.5 11h7"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="bar-in">
+    <h1>PXE Deployment Monitor</h1>
+    <div class="bar-end">
+      <div class="pxe" id="pxe" hidden>
+        <svg class="icon" aria-hidden="true"><use id="pxe-icon" href="#i-stopped"/></svg>
+        <span id="pxe-text" role="status"></span>
+        <button class="btn" id="pxe-btn" type="button">Start TinyPXE</button>
+      </div>
+      <div class="live" id="live" role="status">Connecting</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="tools">
+    <div class="tabs" id="tabs" role="group" aria-label="Filter PCs by status"></div>
+    <label class="search">
+      <span class="vh">Find a PC</span>
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input type="search" id="q" placeholder="Name, MAC or IP" autocomplete="off" spellcheck="false">
+    </label>
+  </div>
+
+  <div class="notice" id="notice" hidden>
+    <svg class="icon" style="width:22px;height:22px" aria-hidden="true"><use href="#i-warn"/></svg>
+    <p id="notice-text"></p>
+    <button class="btn" id="notice-btn" type="button">Clear these images</button>
+  </div>
+
+  <div class="panel">
+    <table class="pcs" id="table">
+      <caption class="vh">PCs seen by the network boot server</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="c-pc">PC</th>
+          <th scope="col" class="c-ip">IP address</th>
+          <th scope="col" class="c-model">Model</th>
+          <th scope="col" class="c-status">Status</th>
+          <th scope="col" class="c-image">Image</th>
+          <th scope="col" class="c-seen">Last update</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden></div>
+  </div>
+</main>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const tbody = $('tbody');
+const rows = new Map();      // mac -> row record, so a refresh never rebuilds a control in use
+let machines = [];
+let images = [];
+let filter = 'all';
+let query = '';
+let lastOk = null;
+let failing = false;
+
+const STAGE = {
+  'booted': 'Setup program started',
+  'waiting-image': 'Asked for an image',
+  'image-assigned': 'Image received',
+  'share-mapped': 'Connected to the image folder',
+  'partitioned': 'Disk partitioned',
+  'applying': 'Copying Windows',
+  'applied': 'Windows copied',
+  'user-profile': 'Old user profile removed',
+  'done': 'Finished',
+  'failed-network': 'Network did not start',
+  'failed-no-image': 'No image was assigned',
+  'failed-mapshare': 'Could not open the image folder',
+  'failed-wim-missing': 'Image file not found',
+  'failed-disksize': 'Could not read the disk size',
+  'failed-firmware-type': 'Could not detect UEFI or Legacy',
+  'failed-mbr-2tb': 'Disk is too large for Legacy',
+  'failed-diskpart': 'Partitioning the disk failed',
+  'failed-dism': 'Copying Windows failed',
+  'failed-bcdboot': 'Writing boot files failed'
+};
+const MESSAGE = { 'BIOS-MBR': 'Legacy, MBR disk', 'UEFI-GPT': 'UEFI, GPT disk', 'clean': '', 'old-folder-still-there': 'Old folder is still there' };
+const stageText = (s) => STAGE[s] || (s ? s.replace(/^failed-/, 'Failed: ').replace(/-/g, ' ') : '');
+
+const TABS = [
+  ['all', 'All', () => true],
+  ['waiting', 'Waiting', (v) => v === 'waiting' || v === 'offline'],
+  ['running', 'Deploying', (v) => v === 'running'],
+  ['done', 'Done', (v) => v === 'done'],
+  ['failed', 'Needs attention', (v) => v === 'failed' || v === 'stopped']
+];
+
+// The server reports a finished PC as "done" even after it network-boots again and
+// starts asking for an image, so a PC that is asking right now always wins.
+function view(m) {
+  const asking = m.last_poll_age_sec !== null && m.last_poll_age_sec <= 30 && !m.assigned_image;
+  if (asking) return ['waiting', 'Waiting', 'Choose an image, then Assign'];
+  if (m.status === 'parked') return ['offline', 'No response', 'Was waiting for an image'];
+  if (m.status === 'running') return ['running', 'Deploying', stageText(m.stage) || 'Starting'];
+  if (m.status === 'done') return ['done', 'Done', ''];
+  if (m.status === 'failed') return ['failed', 'Failed', stageText(m.stage)];
+  return ['stopped', 'Stopped', m.stage ? 'After: ' + stageText(m.stage) : 'Never started'];
+}
+const ICON = { waiting: 'waiting', offline: 'stopped', running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' };
+
+const toDate = (ts) => new Date(ts.replace(' ', 'T') + 'Z');
+const fullTime = (ts) => ts ? toDate(ts).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+function ago(ts) {
+  if (!ts) return 'Never';
+  const s = Math.max(0, Math.floor((Date.now() - toDate(ts)) / 1000));
+  if (s < 60) return s + ' sec ago';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) { const h = Math.floor(s / 3600); return h + (h === 1 ? ' hour ago' : ' hours ago'); }
+  const d = Math.floor(s / 86400);
+  return d + (d === 1 ? ' day ago' : ' days ago');
+}
+const pcName = (m) => m.label || m.mac;
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function icon(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('class', 'icon');
+  s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  u.setAttribute('href', '#i-' + name);
+  s.appendChild(u);
+  return s;
+}
+const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+async function api(url, method, body) {
+  const res = await fetch(url, { method: method || 'GET', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+  if (!res.ok) {
+    let why = 'server error ' + res.status;
+    try { why = (await res.json()).error || why; } catch { /* not JSON */ }
+    throw new Error(why);
+  }
+  return res.json();
+}
+
+function toast(text, opts = {}) {
+  const t = el('div', 'toast' + (opts.error ? ' err' : ''));
+  t.append(el('span', '', text));
+  const timer = setTimeout(() => t.remove(), opts.undo || opts.error ? 9000 : 4000);
+  const b = el('button', '', opts.undo ? 'Undo' : 'Close');
+  b.type = 'button';
+  b.onclick = () => { clearTimeout(timer); t.remove(); if (opts.undo) opts.undo(); };
+  t.append(b);
+  while ($('toasts').children.length > 2) $('toasts').firstChild.remove();
+  $('toasts').append(t);
+}
+
+/* ---------- rows ---------- */
+function makeRow(mac) {
+  const r = { mac, open: false, sig: '', synced: undefined };
+  const tr = r.tr = el('tr', 'pc');
+
+  const c1 = el('td', 'm-pc');
+  const wrap = el('div', 'pc-cell');
+  r.exp = el('button', 'ib exp'); r.exp.type = 'button'; r.exp.setAttribute('aria-expanded', 'false'); r.exp.append(icon('chevron'));
+  r.id = el('div', 'pc-id');
+  r.name = el('div', 'name'); r.macEl = el('div', 'mac', mac);
+  r.id.append(r.name, r.macEl);
+  r.edit = el('button', 'ib edit'); r.edit.type = 'button'; r.edit.append(icon('pencil'));
+  wrap.append(r.exp, r.id, r.edit); c1.append(wrap);
+
+  r.ip = el('td', 'm-ip num'); r.model = el('td', 'm-model trunc soft');
+
+  const c4 = el('td', 'm-status'); const st = el('div', 'status');
+  r.icon = icon('done'); const box = el('div'); r.st = el('div', 'status-t'); r.sd = el('div', 'status-d');
+  box.append(r.st, r.sd); st.append(r.icon, box); c4.append(st);
+
+  const c5 = el('td', 'm-image'); const pick = el('div', 'pick'); r.sel = el('select', 'image'); r.go = el('button', 'btn assign', 'Assign'); r.go.type = 'button'; pick.append(r.sel, r.go); c5.append(pick);
+  r.seen = el('td', 'm-seen num soft');
+  tr.append(c1, r.ip, r.model, c4, c5, r.seen);
+
+  r.exp.onclick = () => toggle(r);
+  r.edit.onclick = () => editName(r);
+  r.sel.onchange = () => drawAssign(r);
+  r.go.onclick = () => assign(r, r.sel.value);
+  tr.onclick = (e) => {
+    if (e.target.closest('button, select, input') || String(getSelection())) return;
+    toggle(r);
+  };
+  return r;
+}
+
+// Picking an image changes nothing on the server until Assign is pressed.
+function drawAssign(r) {
+  const saved = r.m.assigned_image || '', picked = r.sel.value;
+  const text = picked === saved ? (saved ? 'Assigned' : 'Assign') : (picked ? 'Assign' : 'Clear');
+  put(r.go, text);
+  r.go.disabled = r.sel.disabled || picked === saved;
+  r.go.setAttribute('aria-label', text === 'Clear' ? 'Clear the image for ' + pcName(r.m) : text === 'Assigned' ? picked + ' is assigned to ' + pcName(r.m) : 'Assign ' + (picked || 'an image') + ' to ' + pcName(r.m));
+  r.sel.classList.toggle('none', !picked);
+}
+
+function fillOptions(r, current) {
+  const sig = images.map((i) => i.filename + '|' + i.display_name).join(',') + '>' + (current && !images.some((i) => i.filename === current) ? current : '');
+  if (r.optSig === sig) return;
+  r.optSig = sig;
+  const opts = [new Option('None', '')].concat(images.map((i) => new Option(i.display_name, i.filename)));
+  if (current && !images.some((i) => i.filename === current)) opts.push(new Option(current + ' (missing)', current));
+  const picked = r.sel.value, pending = r.synced !== undefined && picked !== r.synced;
+  r.sel.replaceChildren(...opts);
+  // keep a choice that is not assigned yet when the image list changes
+  if (pending && r.synced === current && opts.some((o) => o.value === picked)) r.sel.value = picked; else r.synced = undefined;
+}
+
+function updateRow(r, m) {
+  r.m = m;
+  const [key, title, sub] = view(m);
+  r.key = key;
+  const cls = 'pc s-' + key + (r.open ? ' open' : '');
+  if (r.tr.className !== cls) r.tr.className = cls;
+
+  r.name.hidden = !m.label;
+  put(r.name, m.label || '');
+  r.exp.setAttribute('aria-label', 'Details for ' + pcName(m));
+  r.edit.setAttribute('aria-label', (m.label ? 'Rename ' : 'Give a name to ') + pcName(m));
+  r.edit.title = m.label ? 'Rename' : 'Give this PC a name';
+
+  put(r.ip, m.ip || 'Unknown');
+  put(r.model, (m.model || '').replace(/_/g, ' '));
+  r.icon.firstChild.setAttribute('href', '#i-' + ICON[key]);
+  put(r.st, title); put(r.sd, sub); r.sd.hidden = !sub;
+
+  const img = m.assigned_image || '';
+  fillOptions(r, img);
+  r.sel.setAttribute('aria-label', 'Image for ' + pcName(m));
+  if (r.synced !== img && !r.sel.disabled) { r.sel.value = img; r.synced = img; }
+  drawAssign(r);
+  if (r.sel.options[0].text !== (key === 'waiting' ? 'Choose image' : 'None')) r.sel.options[0].text = key === 'waiting' ? 'Choose image' : 'None';
+
+  const seen = key === 'waiting' ? m.last_poll : m.last_seen;
+  put(r.seen, ago(seen)); r.seen.title = fullTime(seen);
+
+  if (r.open) {
+    const sig = m.stage + '|' + m.last_seen;
+    if (sig !== r.sig) { r.sig = sig; loadLog(r); }
+    drawFacts(r);
+  }
+}
+
+function render() {
+  const live = new Set(machines.map((m) => m.mac));
+  for (const [mac, r] of rows) if (!live.has(mac)) { r.tr.remove(); if (r.detail) r.detail.remove(); rows.delete(mac); }
+  tbody.querySelectorAll('.skel').forEach((n) => n.remove());
+
+  let prev = null;
+  for (const m of machines) {
+    let r = rows.get(m.mac);
+    if (!r) { r = makeRow(m.mac); rows.set(m.mac, r); }
+    updateRow(r, m);
+    const after = prev ? prev.nextSibling : tbody.firstChild;
+    if (after !== r.tr) tbody.insertBefore(r.tr, after);
+    prev = r.tr;
+    if (r.detail) { if (prev.nextSibling !== r.detail) tbody.insertBefore(r.detail, prev.nextSibling); prev = r.detail; }
+  }
+  applyFilter();
+  drawTabs();
+  drawNotice();
+}
+
+function applyFilter() {
+  const test = TABS.find((t) => t[0] === filter)[2];
+  const q = query.trim().toLowerCase();
+  const qMac = q.replace(/[^0-9a-f]/g, '');
+  let shown = 0;
+  for (const r of rows.values()) {
+    const m = r.m;
+    const hit = !q || (m.label || '').toLowerCase().includes(q) || (m.ip || '').includes(q) || m.mac.includes(q) ||
+      (/^[0-9a-f:\- ]+$/.test(q) && qMac.length > 3 && m.mac.replace(/:/g, '').includes(qMac));
+    const on = hit && test(r.key);
+    r.tr.hidden = !on;
+    if (r.detail) r.detail.hidden = !on;
+    if (on) shown++;
+  }
+  const box = $('empty');
+  $('table').hidden = !shown;
+  box.hidden = !!shown;
+  if (shown) return;
+  box.replaceChildren();
+  if (!machines.length) {
+    box.append(el('b', '', 'No PCs yet'), 'Network-boot a PC and it shows up here within a few seconds.');
+  } else if (q) {
+    const b = el('button', 'btn', 'Clear search'); b.type = 'button';
+    b.onclick = () => { $('q').value = query = ''; filter = 'all'; render(); $('q').focus(); };
+    box.append(el('b', '', 'No PC matches “' + query.trim() + '”'), 'Search by name, MAC address or IP address.', el('br'), b);
+  } else {
+    const none = { waiting: ['No PCs are waiting', 'A PC that network-boots without an image waits here.'], running: ['Nothing is deploying', 'Choose an image for a waiting PC and press Assign.'], done: ['No finished PCs', 'PCs move here when Windows is installed.'], failed: ['Nothing needs attention', 'Failed and stopped deployments show up here.'] }[filter];
+    box.append(el('b', '', none[0]), none[1]);
+  }
+}
+
+function drawTabs() {
+  const box = $('tabs');
+  if (!box.children.length) {
+    for (const [key, text] of TABS) {
+      const b = el('button', 'tab'); b.type = 'button'; b.dataset.key = key;
+      b.append(el('span', '', text), el('span', 'n', '0'));
+      b.onclick = () => { filter = key; applyFilter(); drawTabs(); };
+      box.append(b);
+    }
+  }
+  const keys = [...rows.values()].map((r) => r.key);
+  for (const b of box.children) {
+    const t = TABS.find((x) => x[0] === b.dataset.key);
+    const n = keys.filter(t[2]).length;
+    put(b.lastChild, String(n));
+    b.setAttribute('aria-pressed', String(filter === t[0]));
+    b.className = 'tab' + (n && t[0] === 'waiting' ? ' hot-wait' : n && t[0] === 'running' ? ' hot-run' : n && t[0] === 'failed' ? ' hot-fail' : '');
+  }
+  const w = keys.filter((k) => k === 'waiting').length;
+  document.title = (w ? '(' + w + ' waiting) ' : '') + 'PXE Deployment Monitor';
+}
+
+/* Finished PCs that would be erased again on their next network boot */
+const risky = () => [...rows.values()].filter((r) => r.key === 'done' && r.m.assigned_image);
+function drawNotice() {
+  const n = risky().length;
+  $('notice').hidden = !n;
+  if (!n) return;
+  const p = $('notice-text');
+  const head = n === 1 ? '1 finished PC still has an image.' : n + ' finished PCs still have an image.';
+  if (p.dataset.n === String(n)) return;
+  p.dataset.n = n;
+  p.replaceChildren(el('strong', '', head), ' If ' + (n === 1 ? 'it' : 'one') + ' network-boots again, its disk is erased and Windows is installed again.');
+  put($('notice-btn'), n === 1 ? 'Clear this image' : 'Clear these images');
+}
+$('notice-btn').onclick = async () => {
+  const list = risky().map((r) => ({ mac: r.mac, image: r.m.assigned_image }));
+  $('notice-btn').disabled = true;
+  try {
+    await api('/api/assign-bulk', 'POST', { macs: list.map((x) => x.mac), image: null });
+    toast('Image cleared on ' + plural(list.length, 'PC', 'PCs') + '.', { undo: async () => {
+      const by = {};
+      for (const x of list) (by[x.image] = by[x.image] || []).push(x.mac);
+      try { for (const image in by) await api('/api/assign-bulk', 'POST', { macs: by[image], image }); }
+      catch (e) { toast('Could not put the images back: ' + e.message + '.', { error: true }); }
+      refresh();
+    } });
+  } catch (e) { toast('Could not clear the images: ' + e.message + '. Try again.', { error: true }); }
+  $('notice-btn').disabled = false;
+  refresh();
+};
+
+/* ---------- actions ---------- */
+async function assign(r, image, isUndo) {
+  const before = r.m.assigned_image || '';
+  r.sel.disabled = r.go.disabled = true;
+  try {
+    await api('/api/assign', 'POST', { mac: r.mac, image: image || null });
+    r.synced = undefined; r.m.assigned_image = image || null;
+    if (!isUndo) toast((image ? image + ' assigned to ' : 'Image cleared for ') + pcName(r.m) + '.' + (image && r.key !== 'waiting' ? ' Its disk is erased on the next network boot.' : ''), { undo: () => assign(r, before, true) });
+  } catch (e) {
+    r.synced = undefined;
+    toast('Could not change the image for ' + pcName(r.m) + ': ' + e.message + '. Try again.', { error: true });
+  }
+  r.sel.disabled = false;
+  updateRow(r, r.m);
+  refresh();
+}
+
+function editName(r) {
+  if (r.input) return;
+  const input = r.input = el('input', 'name-input');
+  input.value = r.m.label || ''; input.placeholder = 'Name this PC'; input.maxLength = 40;
+  input.setAttribute('aria-label', 'Name for ' + r.mac);
+  r.id.hidden = r.edit.hidden = true;
+  r.id.after(input); input.focus(); input.select();
+  let closed = false;
+  const close = async (save) => {
+    if (closed) return; closed = true;
+    const label = input.value.trim();
+    input.remove(); r.input = null; r.id.hidden = r.edit.hidden = false;
+    if (!save || label === (r.m.label || '')) return;
+    try {
+      // notes are sent back unchanged: the server clears them when they are left out
+      const res = await api('/api/label', 'POST', { mac: r.mac, label, notes: r.m.notes || '' });
+      r.m.label = label || null; updateRow(r, r.m);
+      if (res.duplicate) toast('Another PC is also named “' + label + '”.');
+    } catch (e) { toast('Could not save the name: ' + e.message + '. Try again.', { error: true }); }
+    refresh();
+  };
+  input.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { close(e.key === 'Enter'); r.edit.focus(); } };
+  input.onblur = () => close(true);
+}
+
+/* ---------- details ---------- */
+function toggle(r) {
+  r.open = !r.open;
+  r.exp.setAttribute('aria-expanded', String(r.open));
+  if (!r.open) { r.detail.remove(); r.detail = null; r.sig = ''; updateRow(r, r.m); return; }
+  const tr = r.detail = el('tr', 'detail'); const td = el('td'); td.colSpan = 6;
+  const box = el('div', 'detail-in');
+  const left = el('div'); r.facts = el('dl', 'facts'); r.remove = el('div', 'remove');
+  left.append(el('h2', '', 'This PC'), r.facts, r.remove);
+  const right = el('div'); r.log = el('div', 'log'); r.log.tabIndex = 0; r.log.setAttribute('aria-label', 'History'); r.log.append(el('p', '', 'Loading history'));
+  right.append(el('h2', '', 'History, newest first'), r.log);
+  box.append(left, right); td.append(box); tr.append(td); r.tr.after(tr);
+  drawRemove(r, false);
+  updateRow(r, r.m);
+}
+function drawFacts(r) {
+  const m = r.m;
+  const list = [['MAC', m.mac], ['Model', (m.model || '').replace(/_/g, ' ')], ['Serial', m.serial], ['First seen', fullTime(m.first_seen)], ['Last seen', fullTime(m.last_seen)]].filter((x) => x[1]);
+  const sig = JSON.stringify(list);
+  if (r.facts.dataset.sig === sig) return;
+  r.facts.dataset.sig = sig;
+  r.facts.replaceChildren(...list.flatMap(([k, v]) => [el('dt', '', k), el('dd', k === 'MAC' ? 'mac' : 'num', v)]));
+  r.facts.querySelectorAll('.num').forEach((n) => { n.style.whiteSpace = 'normal'; });
+}
+async function loadLog(r) {
+  try {
+    const list = await api('/api/machine/' + encodeURIComponent(r.mac));
+    if (!r.open) return;
+    if (!list.length) { r.log.replaceChildren(el('p', '', 'No deployment has run on this PC yet.')); return; }
+    const t = el('table'); const b = el('tbody');
+    for (const e of list.reverse()) {
+      const row = el('tr');
+      const note = e.message ? (e.message in MESSAGE ? MESSAGE[e.message] : e.message) : '';
+      const what = el('td', e.stage === 'done' ? 'good' : /^failed-/.test(e.stage || '') ? 'bad' : '', (stageText(e.stage) || 'Update') + (note ? ' (' + note + ')' : ''));
+      row.append(el('td', '', fullTime(e.ts)), what); b.append(row);
+    }
+    t.append(b); r.log.replaceChildren(t);
+  } catch (e) { r.sig = ''; if (r.open) r.log.replaceChildren(el('p', '', 'Could not load the history. It will try again by itself.')); }
+}
+function drawRemove(r, ask) {
+  if (!ask) {
+    const b = el('button', 'btn', 'Remove from list'); b.type = 'button';
+    b.onclick = () => { drawRemove(r, true); r.remove.querySelector('button').focus(); };
+    r.remove.replaceChildren(b); return;
+  }
+  const yes = el('button', 'btn danger', 'Remove'); const no = el('button', 'btn', 'Keep');
+  yes.type = no.type = 'button';
+  no.onclick = () => { drawRemove(r, false); r.remove.querySelector('button').focus(); };
+  yes.onclick = async () => {
+    yes.disabled = true;
+    try { await api('/api/machine/' + encodeURIComponent(r.mac), 'DELETE'); toast(pcName(r.m) + ' removed. It comes back if it network-boots again.'); refresh(); }
+    catch (e) { yes.disabled = false; toast('Could not remove ' + pcName(r.m) + ': ' + e.message + '. Try again.', { error: true }); }
+  };
+  r.remove.replaceChildren(yes, no);
+}
+
+/* ---------- TinyPXE ---------- */
+let pxeStarting = false;
+function drawPxe(s) {
+  const key = pxeStarting ? 'starting' : s.online ? 'on' : s.running ? 'warn' : 'stopped';
+  $('pxe').hidden = false;
+  $('pxe').className = 'pxe ' + key;
+  $('pxe-icon').setAttribute('href', { starting: '#i-waiting', on: '#i-done', warn: '#i-warn', stopped: '#i-stopped' }[key]);
+  put($('pxe-text'), { starting: 'Starting TinyPXE', on: 'TinyPXE is online', warn: 'TinyPXE is open but not online. Click Online on the server', stopped: 'TinyPXE is stopped' }[key]);
+  $('pxe-btn').hidden = key !== 'stopped';
+}
+async function refreshPxe() {
+  if (pxeStarting) return;
+  try { const s = await api('/api/tinypxe'); if (!pxeStarting) drawPxe(s); } catch { if (!pxeStarting) $('pxe').hidden = true; }
+}
+$('pxe-btn').onclick = async () => {
+  pxeStarting = true; drawPxe({});
+  try {
+    const s = await api('/api/tinypxe/start', 'POST', {});
+    pxeStarting = false; drawPxe(s);
+    if (s.online) toast('TinyPXE is online. PCs can network-boot now.');
+  } catch (e) {
+    pxeStarting = false;
+    toast('Could not start TinyPXE: ' + e.message + ', then try again.', { error: true });
+    refreshPxe();
+  }
+};
+
+/* ---------- refresh ---------- */
+function drawLive() {
+  const time = lastOk && lastOk.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  $('live').classList.toggle('off', failing);
+  put($('live'), failing ? (time ? 'Server not answering. Showing data from ' + time : 'Server not answering. Trying again') : 'Updated ' + time);
+}
+let turn = 0;
+async function refresh() {
+  const mine = ++turn;
+  try {
+    const list = await api('/api/machines');
+    if (mine !== turn) return;            // a newer request has already answered
+    machines = list; lastOk = new Date(); failing = false;
+    render();
+  } catch { if (mine !== turn) return; failing = true; }
+  drawLive();
+}
+async function loadImages() {
+  try { images = await api('/api/images'); } catch { /* keep the last list */ }
+}
+
+$('q').oninput = (e) => { query = e.target.value; applyFilter(); };
+
+for (let i = 0; i < 6; i++) {
+  const tr = el('tr', 'pc skel');
+  for (let c = 0; c < 6; c++) { const td = el('td', ['m-pc', 'm-ip', 'm-model', 'm-status', 'm-image', 'm-seen'][c]); td.append(el('span', 'sk')); tr.append(td); }
+  tbody.append(tr);
+}
+(async () => {
+  await loadImages();
+  await refresh();
+  refreshPxe();
+  setInterval(refresh, 3000);
+  setInterval(refreshPxe, 5000);
+  setInterval(loadImages, 30000);
+})();
+</script>
+</body>
+</html>

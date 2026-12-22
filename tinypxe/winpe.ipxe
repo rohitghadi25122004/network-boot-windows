@@ -1,0 +1,2 @@
+#!ipxe
+chain http://192.168.1.10:9000/boot?mac=${mac} || sanboot --no-describe --drive 0x80
